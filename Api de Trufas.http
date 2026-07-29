@@ -1,0 +1,6 @@
+@Api_de_Trufas_HostAddress = http://localhost:5108
+
+GET {{Api_de_Trufas_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
