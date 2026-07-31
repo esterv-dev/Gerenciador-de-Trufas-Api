@@ -1,10 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Api_de_Trufas</RootNamespace>
+    <UserSecretsId>b00a54c1-52bf-4985-9a45-3cb980c7e6db</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

@@ -3,10 +3,16 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-namespace Api_de_Trufas.DTOs.Pedidos
+using System.ComponentModel.DataAnnotations;
+
+namespace Api_de_Trufas.DTOs.Pedidos;
+
+public class AtualizarQuantidadeRequest
 {
-    public class AtualizarQuantidadeRequest
-    {
-        
-    }
+    [Range(
+        1,
+        1000,
+        ErrorMessage = "A quantidade deve estar entre 1 e 1000."
+    )]
+    public int Quantidade { get; set; }
 }

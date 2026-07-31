@@ -3,10 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-namespace Api_de_Trufas.DTOs.Pedidos
-{
-    public class DividaResponse
-    {
-        
-    }
-}
+namespace Api_de_Trufas.DTOs.Pedidos;
+
+public record DividaResponse(
+    decimal TotalPendente,
+    int QuantidadePedidosPendentes
+);
