@@ -18,6 +18,14 @@ public class Pedido
     public DateTime DataCriacao { get; set; }
         = DateTime.UtcNow;
 
+    public DateTime? DataFinalizacao { get; set; }
+
+    public DateTime? DataPagamento { get; set; }
+
+    public bool CriadoPeloAdmin { get; set; }
+
+    public string? Observacao { get; set; }
+
     public StatusPedido Status { get; set; }
         = StatusPedido.Carrinho;
 

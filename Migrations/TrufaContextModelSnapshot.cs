@@ -34,8 +34,21 @@ namespace Api_de_Trufas.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<bool>("CriadoPeloAdmin")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("DataCriacao")
                         .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DataFinalizacao")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DataPagamento")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Observacao")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -49,7 +62,10 @@ namespace Api_de_Trufas.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ClienteId");
+                    b.HasIndex("ClienteId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Pedidos_ClienteId_Carrinho")
+                        .HasFilter("[Status] = 1");
 
                     b.ToTable("Pedidos");
                 });
@@ -115,7 +131,7 @@ namespace Api_de_Trufas.Migrations
                         new
                         {
                             Id = 1,
-                            Ativa = true,
+                            Ativa = false,
                             Descricao = "Trufa de chocolate com recheio de brigadeiro.",
                             Preco = 4.00m,
                             QuantidadeEstoque = 30,
@@ -124,7 +140,7 @@ namespace Api_de_Trufas.Migrations
                         new
                         {
                             Id = 2,
-                            Ativa = true,
+                            Ativa = false,
                             Descricao = "Trufa com recheio cremoso de morango.",
                             Preco = 4.00m,
                             QuantidadeEstoque = 25,
@@ -133,7 +149,7 @@ namespace Api_de_Trufas.Migrations
                         new
                         {
                             Id = 3,
-                            Ativa = true,
+                            Ativa = false,
                             Descricao = "Trufa de chocolate com recheio de maracujá.",
                             Preco = 4.50m,
                             QuantidadeEstoque = 20,
@@ -142,7 +158,7 @@ namespace Api_de_Trufas.Migrations
                         new
                         {
                             Id = 4,
-                            Ativa = true,
+                            Ativa = false,
                             Descricao = "Trufa de leite Ninho com creme de avelã.",
                             Preco = 5.00m,
                             QuantidadeEstoque = 15,

@@ -11,7 +11,8 @@ namespace Api_de_Trufas.Context;
 
 public class TrufaContext : IdentityDbContext<Usuario>
 {
-    public TrufaContext(DbContextOptions<TrufaContext> options)
+    public TrufaContext(
+        DbContextOptions<TrufaContext> options)
         : base(options)
     {
     }
@@ -22,7 +23,8 @@ public class TrufaContext : IdentityDbContext<Usuario>
 
     public DbSet<PedidoItem> PedidoItens { get; set; }
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    protected override void OnModelCreating(
+        ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
@@ -50,6 +52,18 @@ public class TrufaContext : IdentityDbContext<Usuario>
         modelBuilder.Entity<Pedido>()
             .Property(pedido => pedido.ValorTotal)
             .HasPrecision(10, 2);
+
+        modelBuilder.Entity<Pedido>()
+            .Property(pedido => pedido.Observacao)
+            .HasMaxLength(500);
+
+        modelBuilder.Entity<Pedido>()
+            .HasIndex(pedido => pedido.ClienteId)
+            .IsUnique()
+            .HasFilter("[Status] = 1")
+            .HasDatabaseName(
+                "IX_Pedidos_ClienteId_Carrinho"
+            );
 
         modelBuilder.Entity<Usuario>()
             .HasMany(usuario => usuario.Pedidos)
@@ -97,7 +111,7 @@ public class TrufaContext : IdentityDbContext<Usuario>
                     "Trufa de chocolate com recheio de brigadeiro.",
                 Preco = 4.00m,
                 QuantidadeEstoque = 30,
-                Ativa = true,
+                Ativa = false,
                 ImagemUrl = null
             },
             new Trufa
@@ -108,7 +122,7 @@ public class TrufaContext : IdentityDbContext<Usuario>
                     "Trufa com recheio cremoso de morango.",
                 Preco = 4.00m,
                 QuantidadeEstoque = 25,
-                Ativa = true,
+                Ativa = false,
                 ImagemUrl = null
             },
             new Trufa
@@ -119,7 +133,7 @@ public class TrufaContext : IdentityDbContext<Usuario>
                     "Trufa de chocolate com recheio de maracujá.",
                 Preco = 4.50m,
                 QuantidadeEstoque = 20,
-                Ativa = true,
+                Ativa = false,
                 ImagemUrl = null
             },
             new Trufa
@@ -130,7 +144,7 @@ public class TrufaContext : IdentityDbContext<Usuario>
                     "Trufa de leite Ninho com creme de avelã.",
                 Preco = 5.00m,
                 QuantidadeEstoque = 15,
-                Ativa = true,
+                Ativa = false,
                 ImagemUrl = null
             }
         );

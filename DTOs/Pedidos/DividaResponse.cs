@@ -7,5 +7,6 @@ namespace Api_de_Trufas.DTOs.Pedidos;
 
 public record DividaResponse(
     decimal TotalPendente,
-    int QuantidadePedidosPendentes
+    int QuantidadePedidosPendentes,
+    List<PedidoResponse> PedidosPendentes
 );

@@ -9,6 +9,7 @@ using Api_de_Trufas.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Api_de_Trufas.Controllers;
 
@@ -153,6 +154,112 @@ public class AuthController : ControllerBase
             resultadoToken.Token,
             resultadoToken.ExpiraEm
         );
+
+               return Ok(response);
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<ActionResult<UsuarioResponse>>
+        ObterUsuarioAtual()
+    {
+        var usuario =
+            await _userManager.GetUserAsync(User);
+
+        if (usuario == null)
+        {
+            return Unauthorized(new
+            {
+                mensagem =
+                    "Usuário não encontrado ou token inválido."
+            });
+        }
+
+        var perfis =
+            await _userManager.GetRolesAsync(usuario);
+
+        var response = new UsuarioResponse(
+            usuario.Id,
+            usuario.Nome,
+            usuario.Email ?? string.Empty,
+            perfis.ToList()
+        );
+
+        return Ok(response);
+    }
+
+    [Authorize(Roles = "Administrador")]
+    [HttpGet("usuarios")]
+    public async Task<ActionResult<IEnumerable<UsuarioResponse>>>
+        ListarUsuarios([FromQuery] string? termo)
+    {
+        var consulta = _userManager.Users
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(termo))
+        {
+            var busca = termo.Trim();
+
+            consulta = consulta.Where(usuario =>
+                usuario.Nome.Contains(busca) ||
+                (usuario.Email != null &&
+                 usuario.Email.Contains(busca))
+            );
+        }
+
+        var usuarios = await consulta
+            .OrderBy(usuario => usuario.Nome)
+            .ToListAsync();
+
+        var response = new List<UsuarioResponse>();
+
+        foreach (var usuario in usuarios)
+        {
+            var perfis =
+                await _userManager.GetRolesAsync(usuario);
+
+            response.Add(new UsuarioResponse(
+                usuario.Id,
+                usuario.Nome,
+                usuario.Email ?? string.Empty,
+                perfis.ToList()
+            ));
+        }
+
+        return Ok(response);
+    }
+
+    [Authorize(Roles = "Administrador")]
+    [HttpGet("clientes")]
+    public async Task<ActionResult<IEnumerable<UsuarioResponse>>>
+        ListarClientes([FromQuery] string? termo)
+    {
+        var clientes =
+            await _userManager.GetUsersInRoleAsync("Cliente");
+
+        if (!string.IsNullOrWhiteSpace(termo))
+        {
+            var busca = termo.Trim();
+
+            clientes = clientes
+                .Where(usuario =>
+                    usuario.Nome.Contains(busca) ||
+                    (usuario.Email != null &&
+                     usuario.Email.Contains(busca))
+                )
+                .ToList();
+        }
+
+        var response = clientes
+            .OrderBy(usuario => usuario.Nome)
+            .Select(usuario => new UsuarioResponse(
+                usuario.Id,
+                usuario.Nome,
+                usuario.Email ?? string.Empty,
+                new[] { "Cliente" }
+            ))
+            .ToList();
 
         return Ok(response);
     }

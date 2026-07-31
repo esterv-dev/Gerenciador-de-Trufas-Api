@@ -12,7 +12,7 @@ namespace Api_de_Trufas.Enums
         Pendente = 2,
         EmPreparacao = 3,
         Pronto = 4,
-        Entregue = 5,
+        Finalizado = 5,
         Cancelado = 6
     }
 }
