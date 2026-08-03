@@ -16,6 +16,8 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Logging.AddDebug();
 
+const string CorsPolicyName = "FrontendPwa";
+
 builder.Services
     .AddControllers()
     .AddJsonOptions(options =>
@@ -26,6 +28,31 @@ builder.Services
     });
 
 builder.Services.AddEndpointsApiExplorer();
+
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>()
+    ?? new[]
+    {
+        "http://localhost:5173",
+        "https://localhost:5173",
+        "http://localhost:3000",
+        "https://localhost:3000"
+    };
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy(
+        CorsPolicyName,
+        policy =>
+        {
+            policy
+                .WithOrigins(allowedOrigins)
+                .AllowAnyHeader()
+                .AllowAnyMethod();
+        }
+    );
+});
 
 builder.Services.AddSwaggerGen(options =>
 {
@@ -167,6 +194,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseCors(CorsPolicyName);
 
 app.UseAuthentication();
 

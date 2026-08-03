@@ -818,6 +818,97 @@ public class PedidosController : ControllerBase
     }
 
     [Authorize(Roles = "Administrador")]
+    [HttpGet("dashboard")]
+    public async Task<ActionResult<DashboardAdminResponse>>
+        ObterDashboard([FromQuery] int limiteRanking = 5)
+    {
+        if (limiteRanking < 1 || limiteRanking > 20)
+        {
+            return BadRequest(new
+            {
+                mensagem =
+                    "O limite do ranking deve estar entre 1 e 20."
+            });
+        }
+
+        var pedidosPendentes = await _context.Pedidos
+            .AsNoTracking()
+            .CountAsync(pedido =>
+                pedido.Status == StatusPedido.Pendente
+            );
+
+        var pedidosEmPreparacao = await _context.Pedidos
+            .AsNoTracking()
+            .CountAsync(pedido =>
+                pedido.Status == StatusPedido.EmPreparacao
+            );
+
+        var pedidosProntos = await _context.Pedidos
+            .AsNoTracking()
+            .CountAsync(pedido =>
+                pedido.Status == StatusPedido.Pronto
+            );
+
+        var pedidosFinalizados = await _context.Pedidos
+            .AsNoTracking()
+            .CountAsync(pedido =>
+                pedido.Status == StatusPedido.Finalizado
+            );
+
+        var pedidosCancelados = await _context.Pedidos
+            .AsNoTracking()
+            .CountAsync(pedido =>
+                pedido.Status == StatusPedido.Cancelado
+            );
+
+        var valorAReceber = await _context.Pedidos
+            .AsNoTracking()
+            .Where(pedido =>
+                pedido.Status == StatusPedido.Finalizado &&
+                pedido.StatusPagamento ==
+                    StatusPagamento.Pendente
+            )
+            .SumAsync(pedido => pedido.ValorTotal);
+
+        var clientesComDivida = await _context.Pedidos
+            .AsNoTracking()
+            .Where(pedido =>
+                pedido.Status == StatusPedido.Finalizado &&
+                pedido.StatusPagamento ==
+                    StatusPagamento.Pendente
+            )
+            .Select(pedido => pedido.ClienteId)
+            .Distinct()
+            .CountAsync();
+
+        var trufasBaixoEstoque = await _context.Trufas
+            .AsNoTracking()
+            .CountAsync(trufa =>
+                trufa.Ativa &&
+                trufa.QuantidadeEstoque <= 5
+            );
+
+        var clientesMaisCompraram =
+            await BuscarClientesMaisCompraramConsulta()
+                .Take(limiteRanking)
+                .ToListAsync();
+
+        var response = new DashboardAdminResponse(
+            pedidosPendentes,
+            pedidosEmPreparacao,
+            pedidosProntos,
+            pedidosFinalizados,
+            pedidosCancelados,
+            clientesComDivida,
+            trufasBaixoEstoque,
+            valorAReceber,
+            clientesMaisCompraram
+        );
+
+        return Ok(response);
+    }
+
+    [Authorize(Roles = "Administrador")]
     [HttpGet("relatorios/clientes-mais-compraram")]
     public async Task<ActionResult<IEnumerable<ClienteCompraResponse>>>
         ListarClientesQueMaisCompraram(
@@ -831,33 +922,7 @@ public class PedidosController : ControllerBase
             });
         }
 
-        var clientes = await _context.PedidoItens
-            .AsNoTracking()
-            .Where(item =>
-                item.Pedido.Status == StatusPedido.Finalizado
-            )
-            .GroupBy(item => new
-            {
-                item.Pedido.ClienteId,
-                item.Pedido.Cliente.Nome,
-                item.Pedido.Cliente.Email
-            })
-            .Select(grupo => new ClienteCompraResponse(
-                grupo.Key.ClienteId,
-                grupo.Key.Nome,
-                grupo.Key.Email ?? string.Empty,
-                grupo.Sum(item => item.Quantidade),
-                grupo.Sum(item =>
-                    item.Quantidade *
-                    item.PrecoUnitario
-                )
-            ))
-            .OrderByDescending(cliente =>
-                cliente.QuantidadeTrufas
-            )
-            .ThenByDescending(cliente =>
-                cliente.ValorTotal
-            )
+        var clientes = await BuscarClientesMaisCompraramConsulta()
             .Take(limite)
             .ToListAsync();
 
@@ -910,6 +975,38 @@ public class PedidosController : ControllerBase
         return await BuscarPedidoResponseConsulta()
             .FirstOrDefaultAsync(pedido =>
                 pedido.Id == pedidoId
+            );
+    }
+
+    private IQueryable<ClienteCompraResponse>
+        BuscarClientesMaisCompraramConsulta()
+    {
+        return _context.PedidoItens
+            .AsNoTracking()
+            .Where(item =>
+                item.Pedido.Status == StatusPedido.Finalizado
+            )
+            .GroupBy(item => new
+            {
+                item.Pedido.ClienteId,
+                item.Pedido.Cliente.Nome,
+                item.Pedido.Cliente.Email
+            })
+            .Select(grupo => new ClienteCompraResponse(
+                grupo.Key.ClienteId,
+                grupo.Key.Nome,
+                grupo.Key.Email ?? string.Empty,
+                grupo.Sum(item => item.Quantidade),
+                grupo.Sum(item =>
+                    item.Quantidade *
+                    item.PrecoUnitario
+                )
+            ))
+            .OrderByDescending(cliente =>
+                cliente.QuantidadeTrufas
+            )
+            .ThenByDescending(cliente =>
+                cliente.ValorTotal
             );
     }
 
