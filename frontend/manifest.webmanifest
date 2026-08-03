@@ -1,0 +1,17 @@
+{
+  "name": "Império das Trufas",
+  "short_name": "Trufas",
+  "description": "Pedidos, fiado e estoque do Império das Trufas.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fff8f1",
+  "theme_color": "#5a2f22",
+  "icons": [
+    {
+      "src": "assets/mascot.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

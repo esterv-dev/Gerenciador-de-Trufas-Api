@@ -86,6 +86,11 @@ public class TrufaContext : IdentityDbContext<Usuario>
             .Property(item => item.PrecoUnitario)
             .HasPrecision(10, 2);
 
+            modelBuilder.Entity<PedidoItem>()
+    .Property(item => item.SaborRegistrado)
+    .HasMaxLength(100)
+    .IsRequired();
+
         modelBuilder.Entity<PedidoItem>()
             .HasOne(item => item.Pedido)
             .WithMany(pedido => pedido.Itens)

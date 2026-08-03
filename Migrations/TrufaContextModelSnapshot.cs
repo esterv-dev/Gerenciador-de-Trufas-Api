@@ -46,6 +46,9 @@ namespace Api_de_Trufas.Migrations
                     b.Property<DateTime?>("DataPagamento")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("EstoqueReservado")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Observacao")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -84,6 +87,11 @@ namespace Api_de_Trufas.Migrations
 
                     b.Property<int>("Quantidade")
                         .HasColumnType("int");
+
+                    b.Property<string>("SaborRegistrado")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("PedidoId", "TrufaId");
 

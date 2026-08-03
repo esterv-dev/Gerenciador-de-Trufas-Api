@@ -24,6 +24,8 @@ public class Pedido
 
     public bool CriadoPeloAdmin { get; set; }
 
+    public bool EstoqueReservado { get; set; }
+
     public string? Observacao { get; set; }
 
     public StatusPedido Status { get; set; }

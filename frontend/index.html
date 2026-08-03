@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#5a2f22">
+  <title>Império das Trufas</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <main id="auth-view" class="auth-view">
+    <section class="auth-card">
+      <div class="brand-lockup">
+        <img class="brand-mascot" src="assets/mascot.png" alt="Mascote trufinha com coroa">
+        <div>
+          <p class="eyebrow">Bem-vindo ao</p>
+          <h1>Império das Trufas</h1>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button id="login-tab" class="tab-button active" type="button">Entrar</button>
+        <button id="register-tab" class="tab-button" type="button">Criar conta</button>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label>
+          <span>E-mail</span>
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <label>
+          <span>Senha</span>
+          <input name="senha" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="primary-button" type="submit">Entrar</button>
+      </form>
+
+      <form id="register-form" class="auth-form hidden">
+        <label>
+          <span>Nome</span>
+          <input name="nome" type="text" autocomplete="name" minlength="3" required>
+        </label>
+        <label>
+          <span>E-mail</span>
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <label>
+          <span>Senha</span>
+          <input name="senha" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <label>
+          <span>Confirmar senha</span>
+          <input name="confirmarSenha" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <button class="primary-button" type="submit">Cadastrar</button>
+      </form>
+
+      <div class="preview-actions">
+        <button id="preview-client-button" class="secondary-button" type="button">
+          Ver telas do cliente
+        </button>
+        <button id="preview-admin-button" class="secondary-button" type="button">
+          Ver painel admin
+        </button>
+      </div>
+
+      <details class="api-settings">
+        <summary>API</summary>
+        <label>
+          <span>Endereço da API</span>
+          <input id="api-base-input" type="url" value="http://localhost:5108">
+        </label>
+      </details>
+    </section>
+  </main>
+
+  <main id="app-view" class="app-view hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="assets/mascot.png" alt="">
+        <div>
+          <strong>Império</strong>
+          <span>das Trufas</span>
+        </div>
+      </div>
+      <nav id="side-nav" class="side-nav"></nav>
+      <button id="logout-button" class="ghost-button" type="button">Sair</button>
+    </aside>
+
+    <section class="workspace">
+      <header class="topbar">
+        <div>
+          <p id="role-label" class="eyebrow"></p>
+          <h2 id="page-title"></h2>
+        </div>
+        <button id="refresh-button" class="icon-button" type="button" title="Atualizar">↻</button>
+      </header>
+
+      <section id="content" class="content"></section>
+    </section>
+
+    <nav id="bottom-nav" class="bottom-nav"></nav>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -27,28 +27,33 @@ public class PedidosController : ControllerBase
         _userManager = userManager;
     }
 
-    [Authorize(Roles = "Cliente")]
-    [HttpGet("carrinho")]
-    public async Task<ActionResult<PedidoResponse>> ObterCarrinho()
+    
+   [Authorize(Roles = "Cliente")]
+[HttpGet("carrinho")]
+public async Task<ActionResult<PedidoResponse>> ObterCarrinho()
+{
+    var usuarioId = ObterUsuarioId();
+
+    var carrinho = await _context.Pedidos
+        .AsNoTracking()
+        .Include(pedido => pedido.Cliente)
+        .Include(pedido => pedido.Itens)
+        .ThenInclude(item => item.Trufa)
+        .FirstOrDefaultAsync(pedido =>
+            pedido.ClienteId == usuarioId &&
+            pedido.Status == StatusPedido.Carrinho
+        );
+
+    if (carrinho == null)
     {
-        var usuarioId = ObterUsuarioId();
-
-        var carrinho = await BuscarPedidoResponseConsulta()
-            .FirstOrDefaultAsync(pedido =>
-                pedido.ClienteId == usuarioId &&
-                pedido.Status == StatusPedido.Carrinho
-            );
-
-        if (carrinho == null)
+        return NotFound(new
         {
-            return NotFound(new
-            {
-                mensagem = "O carrinho esta vazio."
-            });
-        }
-
-        return Ok(carrinho);
+            mensagem = "O carrinho está vazio."
+        });
     }
+
+    return Ok(ConverterPedidoResponse(carrinho));
+}
 
     [Authorize(Roles = "Cliente")]
     [HttpPost("carrinho/itens")]
@@ -107,12 +112,13 @@ public class PedidosController : ControllerBase
 
         if (itemExistente == null)
         {
-            carrinho.Itens.Add(new PedidoItem
-            {
-                TrufaId = trufa.Id,
-                Quantidade = request.Quantidade,
-                PrecoUnitario = trufa.Preco
-            });
+   carrinho.Itens.Add(new PedidoItem
+{
+    TrufaId = trufa.Id,
+    SaborRegistrado = trufa.Sabor,
+    Quantidade = request.Quantidade,
+    PrecoUnitario = trufa.Preco
+});
         }
         else
         {
@@ -131,6 +137,7 @@ public class PedidosController : ControllerBase
 
             itemExistente.Quantidade = novaQuantidade;
             itemExistente.PrecoUnitario = trufa.Preco;
+            itemExistente.SaborRegistrado = trufa.Sabor;
         }
 
         AtualizarValorTotal(carrinho);
@@ -265,13 +272,19 @@ public class PedidosController : ControllerBase
 
         return NoContent();
     }
+[Authorize(Roles = "Cliente")]
+[HttpPost("carrinho/finalizar")]
+public async Task<ActionResult<PedidoResponse>> EnviarPedido()
+{
+    var usuarioId = ObterUsuarioId();
 
-    [Authorize(Roles = "Cliente")]
-    [HttpPost("carrinho/finalizar")]
-    public async Task<ActionResult<PedidoResponse>> EnviarPedido()
+    await using var transacao =
+        await _context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable
+        );
+
+    try
     {
-        var usuarioId = ObterUsuarioId();
-
         var carrinho = await _context.Pedidos
             .Include(pedido => pedido.Itens)
             .ThenInclude(item => item.Trufa)
@@ -284,7 +297,7 @@ public class PedidosController : ControllerBase
         {
             return NotFound(new
             {
-                mensagem = "Carrinho nao encontrado."
+                mensagem = "Carrinho não encontrado."
             });
         }
 
@@ -293,207 +306,229 @@ public class PedidosController : ControllerBase
             return BadRequest(new
             {
                 mensagem =
-                    "Nao e possivel enviar um carrinho vazio."
+                    "Não é possível enviar um carrinho vazio."
             });
         }
 
-        foreach (var item in carrinho.Itens)
+        var erroEstoque =
+            ObterErroEstoqueParaFinalizacao(carrinho);
+
+        if (erroEstoque != null)
         {
-            if (!item.Trufa.Ativa)
+            return BadRequest(new
             {
-                return BadRequest(new
-                {
-                    mensagem =
-                        $"A trufa {item.Trufa.Sabor} nao esta mais disponivel."
-                });
-            }
-
-            if (item.Quantidade >
-                item.Trufa.QuantidadeEstoque)
-            {
-                return BadRequest(new
-                {
-                    mensagem =
-                        $"Estoque insuficiente para {item.Trufa.Sabor}. " +
-                        $"Disponivel: {item.Trufa.QuantidadeEstoque}."
-                });
-            }
-
-            item.PrecoUnitario = item.Trufa.Preco;
+                mensagem = erroEstoque
+            });
         }
 
-        AtualizarValorTotal(carrinho);
+        BaixarEstoque(carrinho);
 
+        carrinho.EstoqueReservado = true;
         carrinho.Status = StatusPedido.Pendente;
-        carrinho.StatusPagamento = StatusPagamento.Pendente;
+        carrinho.StatusPagamento =
+            StatusPagamento.Pendente;
+        carrinho.DataPagamento = null;
+        carrinho.DataFinalizacao = null;
 
         await _context.SaveChangesAsync();
+        await transacao.CommitAsync();
 
         var pedidoResponse =
             await BuscarPedidoResponseAsync(carrinho.Id);
 
         return Ok(pedidoResponse);
     }
-
-    [Authorize(Roles = "Cliente")]
-    [HttpGet("meus")]
-    public async Task<ActionResult> ListarMeusPedidos(
-        [FromQuery] StatusPedido? status,
-        [FromQuery] StatusPagamento? pagamento,
-        [FromQuery] int pagina = 1,
-        [FromQuery] int tamanhoPagina = 10)
+    catch
     {
-        var usuarioId = ObterUsuarioId();
+        await transacao.RollbackAsync();
+        throw;
+    }
+}
+  [Authorize(Roles = "Cliente")]
+[HttpGet("meus")]
+public async Task<ActionResult> ListarMeusPedidos(
+    [FromQuery] StatusPedido? status,
+    [FromQuery] StatusPagamento? pagamento,
+    [FromQuery] int pagina = 1,
+    [FromQuery] int tamanhoPagina = 10)
+{
+    var usuarioId = ObterUsuarioId();
 
-        var validacao = ValidarPaginacao(
-            pagina,
-            tamanhoPagina
-        );
+    var validacao = ValidarPaginacao(
+        pagina,
+        tamanhoPagina
+    );
 
-        if (validacao != null)
-        {
-            return validacao;
-        }
-
-        var consulta = BuscarPedidoResponseConsulta()
-            .Where(pedido =>
-                pedido.ClienteId == usuarioId &&
-                pedido.Status != StatusPedido.Carrinho
-            );
-
-        if (status.HasValue)
-        {
-            consulta = consulta.Where(
-                pedido =>
-                    pedido.Status == status.Value
-            );
-        }
-
-        if (pagamento.HasValue)
-        {
-            consulta = consulta.Where(
-                pedido =>
-                    pedido.StatusPagamento ==
-                    pagamento.Value
-            );
-        }
-
-        var totalRegistros =
-            await consulta.CountAsync();
-
-        var pedidos = await consulta
-            .OrderByDescending(
-                pedido => pedido.DataCriacao
-            )
-            .Skip((pagina - 1) * tamanhoPagina)
-            .Take(tamanhoPagina)
-            .ToListAsync();
-
-        return Ok(CriarRespostaPaginada(
-            pagina,
-            tamanhoPagina,
-            totalRegistros,
-            pedidos
-        ));
+    if (validacao != null)
+    {
+        return validacao;
     }
 
-    [Authorize(Roles = "Cliente")]
-    [HttpGet("minha-divida")]
-    public async Task<ActionResult<DividaResponse>>
-        ConsultarMinhaDivida()
-    {
-        var usuarioId = ObterUsuarioId();
-
-        var pedidosPendentes = await BuscarPedidoResponseConsulta()
-            .Where(pedido =>
-                pedido.ClienteId == usuarioId &&
-                pedido.Status == StatusPedido.Finalizado &&
-                pedido.StatusPagamento ==
-                    StatusPagamento.Pendente
-            )
-            .OrderByDescending(
-                pedido => pedido.DataFinalizacao ??
-                    pedido.DataCriacao
-            )
-            .ToListAsync();
-
-        var response = new DividaResponse(
-            pedidosPendentes.Sum(pedido => pedido.ValorTotal),
-            pedidosPendentes.Count,
-            pedidosPendentes
+    var consulta = _context.Pedidos
+        .AsNoTracking()
+        .Include(pedido => pedido.Cliente)
+        .Include(pedido => pedido.Itens)
+        .ThenInclude(item => item.Trufa)
+        .Where(pedido =>
+            pedido.ClienteId == usuarioId &&
+            pedido.Status != StatusPedido.Carrinho
         );
 
-        return Ok(response);
+    if (status.HasValue)
+    {
+        consulta = consulta.Where(
+            pedido => pedido.Status == status.Value
+        );
     }
 
+    if (pagamento.HasValue)
+    {
+        consulta = consulta.Where(
+            pedido =>
+                pedido.StatusPagamento == pagamento.Value
+        );
+    }
+
+    var totalRegistros =
+        await consulta.CountAsync();
+
+    var pedidosDoBanco = await consulta
+        .OrderByDescending(
+            pedido => pedido.DataCriacao
+        )
+        .Skip((pagina - 1) * tamanhoPagina)
+        .Take(tamanhoPagina)
+        .ToListAsync();
+
+    var pedidos = pedidosDoBanco
+        .Select(ConverterPedidoResponse)
+        .ToList();
+
+    return Ok(CriarRespostaPaginada(
+        pagina,
+        tamanhoPagina,
+        totalRegistros,
+        pedidos
+    ));
+}
+
+   [Authorize(Roles = "Cliente")]
+[HttpGet("minha-divida")]
+public async Task<ActionResult<DividaResponse>>
+    ConsultarMinhaDivida()
+{
+    var usuarioId = ObterUsuarioId();
+
+    var pedidosDoBanco = await _context.Pedidos
+        .AsNoTracking()
+        .Include(pedido => pedido.Cliente)
+        .Include(pedido => pedido.Itens)
+        .ThenInclude(item => item.Trufa)
+        .Where(pedido =>
+            pedido.ClienteId == usuarioId &&
+            pedido.Status == StatusPedido.Finalizado &&
+            pedido.StatusPagamento ==
+                StatusPagamento.Pendente
+        )
+        .OrderByDescending(pedido =>
+            pedido.DataFinalizacao ??
+            pedido.DataCriacao
+        )
+        .ToListAsync();
+
+    var pedidosPendentes = pedidosDoBanco
+        .Select(ConverterPedidoResponse)
+        .ToList();
+
+    var response = new DividaResponse(
+        pedidosPendentes.Sum(
+            pedido => pedido.ValorTotal
+        ),
+        pedidosPendentes.Count,
+        pedidosPendentes
+    );
+
+    return Ok(response);
+}
     [Authorize(Roles = "Administrador")]
-    [HttpGet]
-    public async Task<ActionResult> ListarTodosPedidos(
-        [FromQuery] StatusPedido? status,
-        [FromQuery] StatusPagamento? pagamento,
-        [FromQuery] string? cliente,
-        [FromQuery] int pagina = 1,
-        [FromQuery] int tamanhoPagina = 10)
+[HttpGet]
+public async Task<ActionResult> ListarTodosPedidos(
+    [FromQuery] StatusPedido? status,
+    [FromQuery] StatusPagamento? pagamento,
+    [FromQuery] string? cliente,
+    [FromQuery] int pagina = 1,
+    [FromQuery] int tamanhoPagina = 10)
+{
+    var validacao = ValidarPaginacao(
+        pagina,
+        tamanhoPagina
+    );
+
+    if (validacao != null)
     {
-        var validacao = ValidarPaginacao(
-            pagina,
-            tamanhoPagina
+        return validacao;
+    }
+
+    var consulta = _context.Pedidos
+        .AsNoTracking()
+        .Include(pedido => pedido.Cliente)
+        .Include(pedido => pedido.Itens)
+        .ThenInclude(item => item.Trufa)
+        .Where(pedido =>
+            pedido.Status != StatusPedido.Carrinho
         );
 
-        if (validacao != null)
-        {
-            return validacao;
-        }
-
-        var consulta = BuscarPedidoResponseConsulta()
-            .Where(pedido =>
-                pedido.Status != StatusPedido.Carrinho
-            );
-
-        if (status.HasValue)
-        {
-            consulta = consulta.Where(
-                pedido => pedido.Status == status.Value
-            );
-        }
-
-        if (pagamento.HasValue)
-        {
-            consulta = consulta.Where(
-                pedido =>
-                    pedido.StatusPagamento == pagamento.Value
-            );
-        }
-
-        if (!string.IsNullOrWhiteSpace(cliente))
-        {
-            var termo = cliente.Trim();
-
-            consulta = consulta.Where(
-                pedido =>
-                    pedido.NomeCliente.Contains(termo) ||
-                    pedido.EmailCliente.Contains(termo)
-            );
-        }
-
-        var totalRegistros =
-            await consulta.CountAsync();
-
-        var pedidos = await consulta
-            .OrderByDescending(
-                pedido => pedido.DataCriacao
-            )
-            .Skip((pagina - 1) * tamanhoPagina)
-            .Take(tamanhoPagina)
-            .ToListAsync();
-
-        return Ok(CriarRespostaPaginada(
-            pagina,
-            tamanhoPagina,
-            totalRegistros,
-            pedidos
-        ));
+    if (status.HasValue)
+    {
+        consulta = consulta.Where(
+            pedido => pedido.Status == status.Value
+        );
     }
+
+    if (pagamento.HasValue)
+    {
+        consulta = consulta.Where(
+            pedido =>
+                pedido.StatusPagamento == pagamento.Value
+        );
+    }
+
+    if (!string.IsNullOrWhiteSpace(cliente))
+    {
+        var termo = cliente.Trim();
+
+        consulta = consulta.Where(
+            pedido =>
+                pedido.Cliente.Nome.Contains(termo) ||
+                (
+                    pedido.Cliente.Email != null &&
+                    pedido.Cliente.Email.Contains(termo)
+                )
+        );
+    }
+
+    var totalRegistros =
+        await consulta.CountAsync();
+
+    var pedidosDoBanco = await consulta
+        .OrderByDescending(
+            pedido => pedido.DataCriacao
+        )
+        .Skip((pagina - 1) * tamanhoPagina)
+        .Take(tamanhoPagina)
+        .ToListAsync();
+
+    var pedidos = pedidosDoBanco
+        .Select(ConverterPedidoResponse)
+        .ToList();
+
+    return Ok(CriarRespostaPaginada(
+        pagina,
+        tamanhoPagina,
+        totalRegistros,
+        pedidos
+    ));
+}
 
     [Authorize(Roles = "Administrador")]
     [HttpPost("manual")]
@@ -605,6 +640,7 @@ public class PedidosController : ControllerBase
                 Status = StatusPedido.Finalizado,
                 StatusPagamento = StatusPagamento.Pendente,
                 CriadoPeloAdmin = true,
+                EstoqueReservado = true,
                 Observacao = request.Observacao?.Trim()
             };
 
@@ -614,12 +650,13 @@ public class PedidosController : ControllerBase
 
                 trufa.QuantidadeEstoque -= item.Quantidade;
 
-                pedido.Itens.Add(new PedidoItem
-                {
-                    TrufaId = trufa.Id,
-                    Quantidade = item.Quantidade,
-                    PrecoUnitario = trufa.Preco
-                });
+              pedido.Itens.Add(new PedidoItem
+{
+    TrufaId = trufa.Id,
+    SaborRegistrado = trufa.Sabor,
+    Quantidade = item.Quantidade,
+    PrecoUnitario = trufa.Preco
+});
             }
 
             AtualizarValorTotal(pedido);
@@ -644,107 +681,146 @@ public class PedidosController : ControllerBase
         }
     }
 
-    [Authorize(Roles = "Administrador")]
-    [HttpPut("{id:int}/status")]
-    public async Task<ActionResult> AtualizarStatus(
-        int id,
-        AtualizarStatusRequest request)
+  [Authorize(Roles = "Administrador")]
+[HttpPut("{id:int}/status")]
+public async Task<ActionResult> AtualizarStatus(
+    int id,
+    AtualizarStatusRequest request)
+{
+    if (request.Status == StatusPedido.Carrinho)
     {
-        if (request.Status == StatusPedido.Carrinho)
+        return BadRequest(new
+        {
+            mensagem =
+                "Não é possível voltar um pedido para o carrinho."
+        });
+    }
+
+    await using var transacao =
+        await _context.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable
+        );
+
+    try
+    {
+        var pedido = await _context.Pedidos
+            .Include(pedido => pedido.Itens)
+            .ThenInclude(item => item.Trufa)
+            .FirstOrDefaultAsync(pedido =>
+                pedido.Id == id
+            );
+
+        if (pedido == null)
+        {
+            return NotFound(new
+            {
+                mensagem = "Pedido não encontrado."
+            });
+        }
+
+        if (pedido.Status == StatusPedido.Carrinho)
         {
             return BadRequest(new
             {
                 mensagem =
-                    "Nao e possivel voltar um pedido para carrinho."
+                    "Esse pedido ainda está no carrinho do cliente."
             });
         }
 
-        await using var transacao =
-            await _context.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable
-            );
-
-        try
+        if (pedido.Status == request.Status)
         {
-            var pedido = await _context.Pedidos
-                .Include(item => item.Itens)
-                .ThenInclude(item => item.Trufa)
-                .FirstOrDefaultAsync(pedido =>
-                    pedido.Id == id
-                );
-
-            if (pedido == null)
+            return BadRequest(new
             {
-                return NotFound(new
-                {
-                    mensagem = "Pedido nao encontrado."
-                });
-            }
+                mensagem =
+                    "O pedido já possui esse status."
+            });
+        }
 
-            if (pedido.Status == StatusPedido.Carrinho)
+        var transicaoValida = pedido.Status switch
+        {
+            StatusPedido.Pendente =>
+                request.Status == StatusPedido.EmPreparacao ||
+                request.Status == StatusPedido.Cancelado,
+
+            StatusPedido.EmPreparacao =>
+                request.Status == StatusPedido.Pronto ||
+                request.Status == StatusPedido.Cancelado,
+
+            StatusPedido.Pronto =>
+                request.Status == StatusPedido.Finalizado ||
+                request.Status == StatusPedido.Cancelado,
+
+            StatusPedido.Finalizado => false,
+            StatusPedido.Cancelado => false,
+
+            _ => false
+        };
+
+        if (!transicaoValida)
+        {
+            return BadRequest(new
+            {
+                mensagem =
+                    $"Não é permitido alterar o pedido de " +
+                    $"{pedido.Status} para {request.Status}."
+            });
+        }
+
+        // Corrige pedidos antigos que ainda não tiveram
+        // o estoque reservado.
+        if (!pedido.EstoqueReservado &&
+            request.Status != StatusPedido.Cancelado)
+        {
+            var erroEstoque =
+                ObterErroEstoqueParaFinalizacao(pedido);
+
+            if (erroEstoque != null)
             {
                 return BadRequest(new
                 {
-                    mensagem =
-                        "Esse pedido ainda esta no carrinho do cliente."
+                    mensagem = erroEstoque
                 });
             }
 
-            var statusAnterior = pedido.Status;
+            BaixarEstoque(pedido);
+            pedido.EstoqueReservado = true;
+        }
 
-            if (statusAnterior != StatusPedido.Finalizado &&
-                request.Status == StatusPedido.Finalizado)
-            {
-                var erroEstoque =
-                    ObterErroEstoqueParaFinalizacao(pedido);
-
-                if (erroEstoque != null)
-                {
-                    return BadRequest(new
-                    {
-                        mensagem = erroEstoque
-                    });
-                }
-
-                BaixarEstoque(pedido);
-
-                pedido.DataFinalizacao = DateTime.UtcNow;
-                pedido.StatusPagamento =
-                    StatusPagamento.Pendente;
-            }
-
-            if (statusAnterior == StatusPedido.Finalizado &&
-                request.Status != StatusPedido.Finalizado)
+        if (request.Status == StatusPedido.Cancelado)
+        {
+            if (pedido.EstoqueReservado)
             {
                 DevolverEstoque(pedido);
-
-                pedido.DataFinalizacao = null;
-                pedido.DataPagamento = null;
-                pedido.StatusPagamento =
-                    StatusPagamento.Pendente;
+                pedido.EstoqueReservado = false;
             }
 
-            pedido.Status = request.Status;
-
-            if (request.Status == StatusPedido.Cancelado)
-            {
-                pedido.DataPagamento = null;
-                pedido.StatusPagamento =
-                    StatusPagamento.Pendente;
-            }
-
-            await _context.SaveChangesAsync();
-            await transacao.CommitAsync();
-
-            return NoContent();
+            pedido.DataFinalizacao = null;
+            pedido.DataPagamento = null;
+            pedido.StatusPagamento =
+                StatusPagamento.Pendente;
         }
-        catch
+
+        if (request.Status == StatusPedido.Finalizado)
         {
-            await transacao.RollbackAsync();
-            throw;
+            pedido.DataFinalizacao = DateTime.UtcNow;
+            pedido.DataPagamento = null;
+            pedido.StatusPagamento =
+                StatusPagamento.Pendente;
         }
-    }
 
+        pedido.Status = request.Status;
+
+        await _context.SaveChangesAsync();
+        await transacao.CommitAsync();
+
+        return NoContent();
+    }
+    catch
+    {
+        await transacao.RollbackAsync();
+        throw;
+    }
+}
     [Authorize(Roles = "Administrador")]
     [HttpPut("{id:int}/pagamento")]
     public async Task<ActionResult> AtualizarPagamento(
@@ -784,38 +860,42 @@ public class PedidosController : ControllerBase
         return NoContent();
     }
 
-    [Authorize(Roles = "Administrador")]
-    [HttpGet("dividas-clientes")]
-    public async Task<ActionResult<IEnumerable<ClienteDividaResponse>>>
-        ListarDividasClientes()
-    {
-        var dividas = await _context.Pedidos
-            .AsNoTracking()
-            .Where(pedido =>
-                pedido.Status == StatusPedido.Finalizado &&
-                pedido.StatusPagamento ==
-                    StatusPagamento.Pendente
-            )
-            .GroupBy(pedido => new
-            {
-                pedido.ClienteId,
-                pedido.Cliente.Nome,
-                pedido.Cliente.Email
-            })
-            .Select(grupo => new ClienteDividaResponse(
-                grupo.Key.ClienteId,
-                grupo.Key.Nome,
-                grupo.Key.Email ?? string.Empty,
-                grupo.Sum(pedido => pedido.ValorTotal),
-                grupo.Count()
-            ))
-            .OrderByDescending(cliente =>
-                cliente.TotalPendente
-            )
-            .ToListAsync();
+   [Authorize(Roles = "Administrador")]
+[HttpGet("dividas-clientes")]
+public async Task<ActionResult<IEnumerable<ClienteDividaResponse>>>
+    ListarDividasClientes()
+{
+    var pedidosPendentes = await _context.Pedidos
+        .AsNoTracking()
+        .Include(pedido => pedido.Cliente)
+        .Where(pedido =>
+            pedido.Status == StatusPedido.Finalizado &&
+            pedido.StatusPagamento ==
+                StatusPagamento.Pendente
+        )
+        .ToListAsync();
 
-        return Ok(dividas);
-    }
+    var dividas = pedidosPendentes
+        .GroupBy(pedido => new
+        {
+            pedido.ClienteId,
+            pedido.Cliente.Nome,
+            pedido.Cliente.Email
+        })
+        .Select(grupo => new ClienteDividaResponse(
+            grupo.Key.ClienteId,
+            grupo.Key.Nome,
+            grupo.Key.Email ?? string.Empty,
+            grupo.Sum(pedido => pedido.ValorTotal),
+            grupo.Count()
+        ))
+        .OrderByDescending(cliente =>
+            cliente.TotalPendente
+        )
+        .ToList();
+
+    return Ok(dividas);
+}
 
     [Authorize(Roles = "Administrador")]
     [HttpGet("dashboard")]
@@ -861,14 +941,16 @@ public class PedidosController : ControllerBase
                 pedido.Status == StatusPedido.Cancelado
             );
 
-        var valorAReceber = await _context.Pedidos
-            .AsNoTracking()
-            .Where(pedido =>
-                pedido.Status == StatusPedido.Finalizado &&
-                pedido.StatusPagamento ==
-                    StatusPagamento.Pendente
-            )
-            .SumAsync(pedido => pedido.ValorTotal);
+     var valorAReceber = await _context.Pedidos
+    .AsNoTracking()
+    .Where(pedido =>
+        pedido.Status == StatusPedido.Finalizado &&
+        pedido.StatusPagamento ==
+            StatusPagamento.Pendente
+    )
+    .SumAsync(pedido =>
+        (decimal?)pedido.ValorTotal
+    ) ?? 0m;
 
         var clientesComDivida = await _context.Pedidos
             .AsNoTracking()
@@ -888,10 +970,10 @@ public class PedidosController : ControllerBase
                 trufa.QuantidadeEstoque <= 5
             );
 
-        var clientesMaisCompraram =
-            await BuscarClientesMaisCompraramConsulta()
-                .Take(limiteRanking)
-                .ToListAsync();
+   var clientesMaisCompraram =
+    await BuscarClientesMaisCompraramAsync(
+        limiteRanking
+    );
 
         var response = new DashboardAdminResponse(
             pedidosPendentes,
@@ -909,25 +991,25 @@ public class PedidosController : ControllerBase
     }
 
     [Authorize(Roles = "Administrador")]
-    [HttpGet("relatorios/clientes-mais-compraram")]
-    public async Task<ActionResult<IEnumerable<ClienteCompraResponse>>>
-        ListarClientesQueMaisCompraram(
-            [FromQuery] int limite = 10)
+[HttpGet("relatorios/clientes-mais-compraram")]
+public async Task<ActionResult<IEnumerable<ClienteCompraResponse>>>
+    ListarClientesQueMaisCompraram(
+        [FromQuery] int limite = 10)
+{
+    if (limite < 1 || limite > 50)
     {
-        if (limite < 1 || limite > 50)
+        return BadRequest(new
         {
-            return BadRequest(new
-            {
-                mensagem = "O limite deve estar entre 1 e 50."
-            });
-        }
-
-        var clientes = await BuscarClientesMaisCompraramConsulta()
-            .Take(limite)
-            .ToListAsync();
-
-        return Ok(clientes);
+            mensagem =
+                "O limite deve estar entre 1 e 50."
+        });
     }
+
+    var clientes =
+        await BuscarClientesMaisCompraramAsync(limite);
+
+    return Ok(clientes);
+}
 
     private string ObterUsuarioId()
     {
@@ -938,78 +1020,127 @@ public class PedidosController : ControllerBase
         );
     }
 
-    private IQueryable<PedidoResponse> BuscarPedidoResponseConsulta()
+   
+
+private async Task<PedidoResponse?>
+    BuscarPedidoResponseAsync(int pedidoId)
+{
+    var pedido = await _context.Pedidos
+        .AsNoTracking()
+        .Include(pedido => pedido.Cliente)
+        .Include(pedido => pedido.Itens)
+        .ThenInclude(item => item.Trufa)
+        .FirstOrDefaultAsync(pedido =>
+            pedido.Id == pedidoId
+        );
+
+    if (pedido == null)
     {
-        return _context.Pedidos
-            .AsNoTracking()
-            .Select(pedido => new PedidoResponse(
-                pedido.Id,
-                pedido.ClienteId,
-                pedido.Cliente.Nome,
-                pedido.Cliente.Email ?? string.Empty,
-                pedido.DataCriacao,
-                pedido.DataFinalizacao,
-                pedido.DataPagamento,
-                pedido.CriadoPeloAdmin,
-                pedido.Observacao,
-                pedido.Status,
-                pedido.StatusPagamento,
-                pedido.ValorTotal,
-                pedido.Itens
-                    .OrderBy(item => item.Trufa.Sabor)
-                    .Select(item => new PedidoItemResponse(
-                        item.TrufaId,
-                        item.Trufa.Sabor,
-                        item.Quantidade,
-                        item.PrecoUnitario,
-                        item.Quantidade *
-                            item.PrecoUnitario
-                    ))
-                    .ToList()
-            ));
+        return null;
     }
 
-    private async Task<PedidoResponse?>
-        BuscarPedidoResponseAsync(int pedidoId)
-    {
-        return await BuscarPedidoResponseConsulta()
-            .FirstOrDefaultAsync(pedido =>
-                pedido.Id == pedidoId
-            );
-    }
+    return ConverterPedidoResponse(pedido);
+}
 
-    private IQueryable<ClienteCompraResponse>
-        BuscarClientesMaisCompraramConsulta()
-    {
-        return _context.PedidoItens
-            .AsNoTracking()
-            .Where(item =>
-                item.Pedido.Status == StatusPedido.Finalizado
-            )
-            .GroupBy(item => new
-            {
-                item.Pedido.ClienteId,
+    private async Task<List<ClienteCompraResponse>>
+    BuscarClientesMaisCompraramAsync(int limite)
+{
+    var compras = await _context.PedidoItens
+        .AsNoTracking()
+        .Where(item =>
+            item.Pedido.Status ==
+                StatusPedido.Finalizado
+        )
+        .Select(item => new
+        {
+            item.Pedido.ClienteId,
+
+            NomeCliente =
                 item.Pedido.Cliente.Nome,
-                item.Pedido.Cliente.Email
-            })
-            .Select(grupo => new ClienteCompraResponse(
-                grupo.Key.ClienteId,
-                grupo.Key.Nome,
-                grupo.Key.Email ?? string.Empty,
-                grupo.Sum(item => item.Quantidade),
-                grupo.Sum(item =>
-                    item.Quantidade *
-                    item.PrecoUnitario
-                )
-            ))
-            .OrderByDescending(cliente =>
-                cliente.QuantidadeTrufas
-            )
-            .ThenByDescending(cliente =>
-                cliente.ValorTotal
-            );
-    }
 
+            EmailCliente =
+                item.Pedido.Cliente.Email ??
+                string.Empty,
+
+            item.Quantidade,
+            item.PrecoUnitario
+        })
+        .ToListAsync();
+
+    return compras
+        .GroupBy(item => new
+        {
+            item.ClienteId,
+            item.NomeCliente,
+            item.EmailCliente
+        })
+        .Select(grupo => new ClienteCompraResponse(
+            grupo.Key.ClienteId,
+            grupo.Key.NomeCliente,
+            grupo.Key.EmailCliente,
+            grupo.Sum(item => item.Quantidade),
+            grupo.Sum(item =>
+                item.Quantidade *
+                item.PrecoUnitario
+            )
+        ))
+        .OrderByDescending(cliente =>
+            cliente.QuantidadeTrufas
+        )
+        .ThenByDescending(cliente =>
+            cliente.ValorTotal
+        )
+        .Take(limite)
+        .ToList();
+}
+
+private static PedidoResponse ConverterPedidoResponse(
+    Pedido pedido)
+{
+    var itens = pedido.Itens
+        .OrderBy(item =>
+            string.IsNullOrWhiteSpace(
+                item.SaborRegistrado
+            )
+                ? item.Trufa.Sabor
+                : item.SaborRegistrado
+        )
+        .Select(item =>
+        {
+            var sabor =
+                string.IsNullOrWhiteSpace(
+                    item.SaborRegistrado
+                )
+                    ? item.Trufa.Sabor
+                    : item.SaborRegistrado;
+
+            return new PedidoItemResponse(
+                item.TrufaId,
+                sabor,
+                item.Quantidade,
+                item.PrecoUnitario,
+                item.Quantidade *
+                    item.PrecoUnitario
+            );
+        })
+        .ToList();
+
+    return new PedidoResponse(
+        pedido.Id,
+        pedido.ClienteId,
+        pedido.Cliente.Nome,
+        pedido.Cliente.Email ?? string.Empty,
+        pedido.DataCriacao,
+        pedido.DataFinalizacao,
+        pedido.DataPagamento,
+        pedido.CriadoPeloAdmin,
+        pedido.Observacao,
+        pedido.Status,
+        pedido.StatusPagamento,
+        pedido.ValorTotal,
+        itens
+    );
+}
     private static ActionResult? ValidarPaginacao(
         int pagina,
         int tamanhoPagina)
@@ -1086,17 +1217,18 @@ public class PedidosController : ControllerBase
         return null;
     }
 
-    private static void BaixarEstoque(Pedido pedido)
+  private static void BaixarEstoque(Pedido pedido)
+{
+    foreach (var item in pedido.Itens)
     {
-        foreach (var item in pedido.Itens)
-        {
-            item.PrecoUnitario = item.Trufa.Preco;
+        item.SaborRegistrado = item.Trufa.Sabor;
+        item.PrecoUnitario = item.Trufa.Preco;
 
-            item.Trufa.QuantidadeEstoque -= item.Quantidade;
-        }
-
-        AtualizarValorTotal(pedido);
+        item.Trufa.QuantidadeEstoque -= item.Quantidade;
     }
+
+    AtualizarValorTotal(pedido);
+}
 
     private static void DevolverEstoque(Pedido pedido)
     {

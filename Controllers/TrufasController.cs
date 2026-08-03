@@ -28,12 +28,20 @@ public class TrufasController : ControllerBase
     public async Task<ActionResult<IEnumerable<TrufaResponse>>> Listar(
         [FromQuery] string? sabor,
         [FromQuery] bool? disponivel,
-        [FromQuery] decimal? precoMaximo)
+        [FromQuery] decimal? precoMaximo,
+        [FromQuery] bool incluirInativas = false)
     {
-      var consulta = _context.Trufas
-    .AsNoTracking()
-    .Where(trufa => trufa.Ativa)
-    .AsQueryable();
+        var consulta = _context.Trufas
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (!incluirInativas ||
+            !User.IsInRole("Administrador"))
+        {
+            consulta = consulta.Where(
+                trufa => trufa.Ativa
+            );
+        }
 
         if (!string.IsNullOrWhiteSpace(sabor))
         {
@@ -52,12 +60,12 @@ public class TrufasController : ControllerBase
                         trufa.QuantidadeEstoque > 0
                 );
             }
-          else
-{
-    consulta = consulta.Where(
-        trufa => trufa.QuantidadeEstoque == 0
-    );
-}
+            else
+            {
+                consulta = consulta.Where(
+                    trufa => trufa.QuantidadeEstoque == 0
+                );
+            }
         }
 
         if (precoMaximo.HasValue)
@@ -95,36 +103,45 @@ public class TrufasController : ControllerBase
     }
 
     [AllowAnonymous]
-    [HttpGet("{id:int}")]
-    public async Task<ActionResult<TrufaResponse>>
-        BuscarPorId(int id)
+[HttpGet("{id:int}")]
+public async Task<ActionResult<TrufaResponse>>
+    BuscarPorId(int id)
+{
+    var trufa = await _context.Trufas
+        .AsNoTracking()
+        .FirstOrDefaultAsync(item => item.Id == id);
+
+    if (trufa == null)
     {
-        var trufa = await _context.Trufas
-            .AsNoTracking()
-            .Where(item => item.Id == id)
-            .Select(item => new TrufaResponse(
-                item.Id,
-                item.Sabor,
-                item.Descricao,
-                item.Preco,
-                item.QuantidadeEstoque,
-                item.Ativa,
-                item.Ativa &&
-                    item.QuantidadeEstoque > 0,
-                item.ImagemUrl
-            ))
-            .FirstOrDefaultAsync();
-
-        if (trufa == null)
+        return NotFound(new
         {
-            return NotFound(new
-            {
-                mensagem = "Trufa não encontrada."
-            });
-        }
-
-        return Ok(trufa);
+            mensagem = "Trufa não encontrada."
+        });
     }
+
+    if (!trufa.Ativa &&
+        !User.IsInRole("Administrador"))
+    {
+        return NotFound(new
+        {
+            mensagem = "Trufa não encontrada."
+        });
+    }
+
+    var response = new TrufaResponse(
+        trufa.Id,
+        trufa.Sabor,
+        trufa.Descricao,
+        trufa.Preco,
+        trufa.QuantidadeEstoque,
+        trufa.Ativa,
+        trufa.Ativa &&
+            trufa.QuantidadeEstoque > 0,
+        trufa.ImagemUrl
+    );
+
+    return Ok(response);
+}
 
   [Authorize(Roles = "Administrador")]
 [HttpPost]

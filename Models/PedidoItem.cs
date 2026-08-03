@@ -14,6 +14,7 @@ public class PedidoItem
     public int TrufaId { get; set; }
 
     public Trufa Trufa { get; set; } = null!;
+    public string SaborRegistrado { get; set; } = string.Empty;
 
     public int Quantidade { get; set; }
 
